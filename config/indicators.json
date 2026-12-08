@@ -44,6 +44,8 @@
 
     { "id": "seoul_apt_price", "name": "서울 아파트 실거래가격지수", "group": "부동산", "source": "ecos", "stat": "901Y089", "cycle": "M", "item": "200", "unit": "pt", "decimals": 1, "style": "line", "visible": true, "note": "실거래 등록 특성상 최신월이 2~3개월 지연 표시될 수 있음",
       "history_note": "지수가 2006-01부터 작성됨" },
+    { "id": "daegu_apt_price", "name": "대구 아파트 실거래가격지수", "group": "부동산", "source": "ecos", "stat": "901Y089", "cycle": "M", "item": "600", "unit": "pt", "decimals": 1, "style": "line", "visible": true, "note": "실거래 등록 특성상 최신월이 2~3개월 지연 표시될 수 있음",
+      "history_note": "지수가 2006-01부터 작성됨" },
 
     { "id": "wti",  "name": "WTI 선물",  "group": "원자재", "source": "yahoo", "symbol": "CL=F", "unit": "$/배럴", "decimals": 2, "style": "line", "visible": true,
       "fallback": { "source": "fred", "series": "DCOILWTICO" },
