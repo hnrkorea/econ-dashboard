@@ -45,9 +45,15 @@
     state.custom = state.custom.filter((c) => !known.has(c.id)); // 서버에 반영된 항목은 대기 목록에서 제거
     catalog = [...index.indicators, ...state.custom.map((c) => ({ ...c, pending: true }))];
 
-    // 순서: 저장된 순서 + 새 항목은 뒤에
+    // 순서: 저장된 순서 유지, 새 항목은 설정 파일에서 바로 앞에 있는 항목 뒤에 끼움(없으면 맨 앞)
     const ids = catalog.map((i) => i.id);
-    state.order = [...state.order.filter((id) => ids.includes(id)), ...ids.filter((id) => !state.order.includes(id))];
+    const order = state.order.filter((id) => ids.includes(id));
+    ids.forEach((id, k) => {
+      if (order.includes(id)) return;
+      const prev = ids.slice(0, k).reverse().find((p) => order.includes(p));
+      order.splice(prev ? order.indexOf(prev) + 1 : 0, 0, id);
+    });
+    state.order = order;
     for (const ind of catalog) if (!(ind.id in state.hidden)) state.hidden[ind.id] = ind.visible === false;
     save();
 
