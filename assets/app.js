@@ -85,6 +85,25 @@
     return `<span class="chg ${cls}" title="직전 관측치 대비">${arrow} ${txt}</span>`;
   }
 
+  // 여러 계열(config "lines") 지표는 계열마다 "이름 값 변동"을 한 줄씩 보여줌
+  const isMulti = (ind) => Array.isArray(ind.series_labels) && ind.series_labels.length > 1;
+  function valueRowHTML(ind) {
+    if (!isMulti(ind)) {
+      return `<div class="value-row">
+          <span class="value">${fmtNum(ind.last_value, ind.decimals ?? 2)}<span class="unit">${esc(ind.unit || "")}</span></span>
+          ${changeHTML(ind)}
+        </div>`;
+    }
+    return ind.series_labels.map((label, k) => {
+      const sub = { ...ind, last_value: ind.last_values?.[k], prev_value: ind.prev_values?.[k] };
+      return `<div class="value-row multi">
+          <span class="series-key s${k + 1}">${esc(label)}</span>
+          <span class="value">${fmtNum(sub.last_value, ind.decimals ?? 2)}<span class="unit">${esc(ind.unit || "")}</span></span>
+          ${changeHTML(sub)}
+        </div>`;
+    }).join("");
+  }
+
   // ---------- 그리드 ----------
   const visibleList = () => state.order.map((id) => catalog.find((c) => c.id === id)).filter((c) => c && !state.hidden[c.id] && !state.removed[c.id]);
 
@@ -112,10 +131,7 @@
     return `
       <article class="card" id="card-${esc(ind.id)}">
         <div class="card-head"><h3>${esc(ind.name)}</h3><span class="tag">${esc(ind.group || "")}</span></div>
-        <div class="value-row">
-          <span class="value">${fmtNum(ind.last_value, ind.decimals ?? 2)}<span class="unit">${esc(ind.unit || "")}</span></span>
-          ${changeHTML(ind)}
-        </div>
+        ${valueRowHTML(ind)}
         <div class="meta">
           <span>${ind.last_date ? `기준일 ${esc(ind.last_date)}` : "데이터 없음"}</span>
           <span>${SOURCE_LABEL[ind.source] || esc(ind.source)}</span>
@@ -172,6 +188,8 @@
       return;
     }
     const c1 = cssVar("--series-1"), fill = cssVar("--series-1-fill"), grid = cssVar("--grid"), ink2 = cssVar("--text-secondary"), surf = cssVar("--surface-1");
+    const multi = isMulti(ind);
+    const colors = [c1, cssVar("--series-2")];
     const isBar = ind.style === "bar";
     const d = ind.decimals ?? 2;
     const spanDays = (new Date(pts[pts.length - 1][0]) - new Date(pts[0][0])) / 864e5;
@@ -181,21 +199,25 @@
       type: isBar ? "bar" : "line",
       data: {
         labels: pts.map((p) => p[0]),
-        datasets: [{
-          data: pts.map((p) => p[1]),
-          borderColor: c1,
-          backgroundColor: isBar ? c1 : fill,
-          fill: !isBar && ind.style !== "step" ? "start" : false,
-          stepped: ind.style === "step" ? "before" : false,
-          borderWidth: isBar ? 0 : 2,
-          borderRadius: isBar ? 4 : 0,
-          pointRadius: 0,
-          pointHoverRadius: 4,
-          pointHoverBorderWidth: 2,
-          pointHoverBorderColor: surf,
-          pointHoverBackgroundColor: c1,
-          tension: 0,
-        }],
+        datasets: (multi ? ind.series_labels : [null]).map((label, k) => {
+          const col = colors[k] || c1;
+          return {
+            label: label || ind.name,
+            data: pts.map((p) => p[k + 1]),
+            borderColor: col,
+            backgroundColor: isBar ? col : multi ? col : fill,
+            fill: !multi && !isBar && ind.style !== "step" ? "start" : false, // 여러 선은 채우지 않음(겹침 방지)
+            stepped: ind.style === "step" ? "before" : false,
+            borderWidth: isBar ? 0 : 2,
+            borderRadius: isBar ? 4 : 0,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            pointHoverBorderWidth: 2,
+            pointHoverBorderColor: surf,
+            pointHoverBackgroundColor: col,
+            tension: 0,
+          };
+        }),
       },
       options: {
         responsive: true,
@@ -203,10 +225,10 @@
         animation: false,
         interaction: { mode: "index", intersect: false },
         plugins: {
-          legend: { display: false },
+          legend: { display: false }, // 여러 계열의 범례는 카드 위 값 줄(색 표시)이 대신함
           tooltip: {
-            displayColors: false,
-            callbacks: { label: (ctx) => `${fmtNum(ctx.parsed.y, d)} ${ind.unit || ""}` },
+            displayColors: multi,
+            callbacks: { label: (ctx) => `${multi ? ctx.dataset.label + " " : ""}${fmtNum(ctx.parsed.y, d)} ${ind.unit || ""}` },
           },
         },
         scales: {
@@ -225,7 +247,7 @@
     const ind = catalog.find((c) => c.id === id);
     const rows = (series[id] || []).slice(-10).reverse();
     slot.innerHTML = rows.length
-      ? `<table class="mini-table"><tbody>${rows.map((r) => `<tr><td>${esc(r[0])}</td><td>${fmtNum(r[1], ind.decimals ?? 2)} ${esc(ind.unit || "")}</td></tr>`).join("")}</tbody></table>`
+      ? `<table class="mini-table">${isMulti(ind) ? `<thead><tr><th></th>${ind.series_labels.map((l) => `<th>${esc(l)}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map((r) => `<tr><td>${esc(r[0])}</td>${r.slice(1).map((v) => `<td>${fmtNum(v, ind.decimals ?? 2)} ${esc(ind.unit || "")}</td>`).join("")}</tr>`).join("")}</tbody></table>`
       : `<p class="hint">데이터 없음</p>`;
     btn.textContent = "표 닫기";
   }
