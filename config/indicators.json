@@ -36,6 +36,11 @@
       "history_note": "코픽스는 2010년 도입" },
 
     { "id": "kr_gdp",  "name": "한국 경제성장률(실질, 전기비)", "group": "경기", "source": "ecos", "stat": "200Y102", "cycle": "Q", "item": "10111", "unit": "%", "decimals": 1, "style": "bar", "visible": true },
+    { "id": "kr_trade", "name": "한국 수출·수입액(월별, 통관)", "group": "경기", "source": "ecos", "stat": "901Y118", "cycle": "M",
+      "lines": [ { "label": "수출", "item": "T002" }, { "label": "수입", "item": "T004" } ], "scale": 0.00001,
+      "unit": "억달러", "decimals": 1, "style": "line", "visible": true,
+      "note": "ECOS 901Y118 수출입 총괄(통관기준, 출처 한국무역협회) 수출금액 T002·수입금액 T004. 원자료 단위 천불을 억달러로 환산. 관세청 발표 후 ECOS 반영까지 몇 주 늦을 수 있음",
+      "history_note": "ECOS 월별 수출입 총괄이 2000-01부터" },
 
     { "id": "us_m2_yoy", "name": "미국 M2 증가율(전년동월비)", "group": "통화", "source": "fred", "series": "M2SL", "transform": "yoy", "unit": "%", "decimals": 1, "style": "line", "visible": true,
       "note": "FRED M2SL(계절조정, 월별) 수준값으로 전년 같은 달 대비 증가율을 계산. 발표가 약 1개월 늦음" },

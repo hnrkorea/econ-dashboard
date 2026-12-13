@@ -183,6 +183,20 @@ def fetch_one(ind):
             ) from fb_err
 
 
+def fetch_multi(ind):
+    """config "lines": [{"label":..., <소스 필드 덮어쓰기>}, ...] 지표. 각 계열을 따로 받아
+    날짜가 모두 있는 점만 [(date, v1, v2, ...)] 로 합친다(한 그래프에 여러 선)."""
+    parts, used = [], False
+    for s in ind["lines"]:
+        sub = {k: v for k, v in ind.items() if k not in ("lines", "fallback")}
+        sub.update({k: v for k, v in s.items() if k != "label"})
+        pts, fb = fetch_one(sub)
+        used = used or fb
+        parts.append(dict(pts))
+    dates = sorted(set.intersection(*(set(p) for p in parts)))
+    return [(d, *(p[d] for p in parts)) for d in dates], used
+
+
 def to_yoy(pts):
     """월별 수준값 → 전년동월대비 증가율(%). 12개월 전 값이 없는 달은 건너뛴다."""
     by_date = dict(pts)
@@ -236,26 +250,32 @@ def main() -> int:
         meta = {k: ind.get(k) for k in ("id", "name", "group", "unit", "decimals", "style", "visible", "source", "note",
                                         "history_note")}
         try:
-            pts, used_fallback = fetch_one(ind)
+            pts, used_fallback = fetch_multi(ind) if ind.get("lines") else fetch_one(ind)
             if ind.get("transform"):
                 pts = TRANSFORMS[ind["transform"]](pts)
+            if ind.get("scale"):  # 단위 환산(예: 천불 → 억달러는 0.00001)
+                pts = [(p[0], *(v * ind["scale"] for v in p[1:])) for p in pts]
             if not pts:
                 raise RuntimeError("데이터 0건")
             pts = with_history(ind, pts)
             nd = (ind.get("decimals") or 2) + 2  # 파일 크기 절약(표시 자릿수 + 2자리)
-            pts = [(d, round(v, nd)) for d, v in pts]
+            pts = [(p[0], *(round(v, nd) for v in p[1:])) for p in pts]
             (DATA / f"{ind['id']}.json").write_text(
                 json.dumps({"id": ind["id"], "points": pts}, ensure_ascii=False, separators=(",", ":")),
                 encoding="utf-8")
             meta.update(ok=True, error=None, fetched_at=now, last_date=pts[-1][0], last_value=pts[-1][1],
                         prev_value=pts[-2][1] if len(pts) > 1 else None, count=len(pts),
                         fallback_used=used_fallback, first_date=pts[0][0])
+            if ind.get("lines"):  # 여러 계열: last_value/prev_value는 첫 계열, 전체는 아래 목록으로
+                meta.update(series_labels=[s["label"] for s in ind["lines"]], last_values=list(pts[-1][1:]),
+                            prev_values=list(pts[-2][1:]) if len(pts) > 1 else None)
             tag = "OK(F)" if used_fallback else "OK   "
-            print(f"{tag} {ind['id']:14s} {len(pts):5d}건  최신 {pts[-1][0]} = {pts[-1][1]}")
+            print(f"{tag} {ind['id']:14s} {len(pts):5d}건  최신 {pts[-1][0]} = {', '.join(map(str, pts[-1][1:]))}")
         except Exception as ex:  # noqa: BLE001 - 지표 하나 실패가 전체를 멈추지 않게
             failures += 1
             prev = old_index.get(ind["id"], {})
-            meta.update({k: prev.get(k) for k in ("fetched_at", "last_date", "last_value", "prev_value", "count", "first_date")})
+            meta.update({k: prev.get(k) for k in ("fetched_at", "last_date", "last_value", "prev_value", "count", "first_date",
+                                                  "series_labels", "last_values", "prev_values")})
             meta.update(ok=False, error=str(ex)[:300])
             print(f"FAIL {ind['id']:14s} {ex}", file=sys.stderr)
         entries.append(meta)
