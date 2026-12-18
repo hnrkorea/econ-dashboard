@@ -8,7 +8,7 @@
   const PERIOD_DAYS = { "1m": 31, "1y": 366, "5y": 366 * 5 + 2, "10y": 366 * 10 + 3, "30y": 366 * 30 + 8 };
   const MAX_DRAW_POINTS = 1500; // 이보다 많으면 그리기용으로 솎아냄(30년 일별 ≈ 7,800점)
   const MIN_POINTS = 6; // 월·분기 지표는 기간이 짧아도 최소 이만큼 보여줌
-  const SOURCE_LABEL = { yahoo: "Yahoo", fred: "FRED", ecos: "ECOS", manual: "수동" };
+  const SOURCE_LABEL = { yahoo: "Yahoo", fred: "FRED", ecos: "ECOS", manual: "수동", rone: "한국부동산원" };
 
   // ---------- 저장 (브라우저마다 따로) ----------
   const defaults = () => ({ order: [], hidden: {}, removed: {}, period: "1y", cols: "auto", custom: [], theme: "" });
@@ -94,7 +94,7 @@
           ${changeHTML(ind)}
         </div>`;
     }
-    return ind.series_labels.map((label, k) => {
+    const rows = ind.series_labels.map((label, k) => {
       const sub = { ...ind, last_value: ind.last_values?.[k], prev_value: ind.prev_values?.[k] };
       return `<div class="value-row multi">
           <span class="series-key s${k + 1}">${esc(label)}</span>
@@ -102,6 +102,7 @@
           ${changeHTML(sub)}
         </div>`;
     }).join("");
+    return ind.series_labels.length > 4 ? `<div class="multi-grid">${rows}</div>` : rows;
   }
 
   // ---------- 그리드 ----------
@@ -129,7 +130,7 @@
       ? `<span class="err">수집 대기: config 반영 필요</span>`
       : ind.ok === false ? `<span class="err" title="${esc(ind.error)}">최근 수집 실패 · 이전 값 표시</span>` : "";
     return `
-      <article class="card" id="card-${esc(ind.id)}">
+      <article class="card${isMulti(ind) && ind.series_labels.length > 4 ? " wide" : ""}" id="card-${esc(ind.id)}">
         <div class="card-head"><h3>${esc(ind.name)}</h3><span class="tag">${esc(ind.group || "")}</span></div>
         ${valueRowHTML(ind)}
         <div class="meta">
@@ -189,7 +190,8 @@
     }
     const c1 = cssVar("--series-1"), fill = cssVar("--series-1-fill"), grid = cssVar("--grid"), ink2 = cssVar("--text-secondary"), surf = cssVar("--surface-1");
     const multi = isMulti(ind);
-    const colors = [c1, cssVar("--series-2")];
+    // 계열 색은 고정 순서(1~8번). 9·10번은 1·2번 색을 점선으로 써서 색+선 모양으로 구분
+    const colors = [1, 2, 3, 4, 5, 6, 7, 8, 1, 2].map((n) => cssVar(`--series-${n}`));
     const isBar = ind.style === "bar";
     const d = ind.decimals ?? 2;
     const spanDays = (new Date(pts[pts.length - 1][0]) - new Date(pts[0][0])) / 864e5;
@@ -209,8 +211,9 @@
             fill: !multi && !isBar && ind.style !== "step" ? "start" : false, // 여러 선은 채우지 않음(겹침 방지)
             stepped: ind.style === "step" ? "before" : false,
             borderWidth: isBar ? 0 : 2,
+            borderDash: multi && k >= 8 ? [6, 4] : undefined,
             borderRadius: isBar ? 4 : 0,
-            pointRadius: 0,
+            pointRadius: !isBar && pts.length <= 16 ? 2.5 : 0, // 분기 자료처럼 점이 적으면 관측 시점을 점으로 표시
             pointHoverRadius: 4,
             pointHoverBorderWidth: 2,
             pointHoverBorderColor: surf,
