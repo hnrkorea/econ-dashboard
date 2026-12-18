@@ -151,6 +151,21 @@ def fetch_kfb_cofix(ind):
     return sorted(points.items())
 
 
+def _rone_get(url, params, tries=4):
+    """R-ONE은 GitHub Actions에서 연속 요청 중 응답 없이 끊기거나 시간 초과가 간헐적으로 난다
+    (2026-12-18 확인, 단발 요청은 정상). 간격을 늘려 재시도한다."""
+    for k in range(tries):
+        try:
+            r = requests.get(url, params=params, headers=UA, timeout=40)
+            r.raise_for_status()
+            return r.json()
+        except (requests.ConnectionError, requests.Timeout, ValueError) as ex:
+            if k == tries - 1:
+                raise
+            print(f"  R-ONE 재시도 {k + 1}: {str(ex)[:80]}", file=sys.stderr)
+            time.sleep(5 * (k + 1))
+
+
 def fetch_rone(ind):
     """한국부동산원 R-ONE Open API(SttsApiTblData). config: stat=STATBL_ID, cycle=DTACYCLE_CD(QY 등),
     cls=CLS_ID(지역·상권), item=ITM_ID(선택). 인증키 없이도 응답하지만 한 번에 5건까지만 주므로
@@ -161,6 +176,8 @@ def fetch_rone(ind):
     if ind.get("item"):
         base["ITM_ID"] = ind["item"]
     first_year = max(start_date(ind).year, int(ind.get("start_year", 0)))
+    if (DATA / f"{ind['id']}.json").exists():  # 지난 분기는 기존 파일에서 이어 붙이므로(with_history) 최근 2년만 받음
+        first_year = max(first_year, dt.date.today().year - 1)
     if key:
         spans = [(first_year, dt.date.today().year)]
         base.update(KEY=key, pSize=1000)
@@ -168,10 +185,7 @@ def fetch_rone(ind):
         spans = [(y, y) for y in range(first_year, dt.date.today().year + 1)]
     out = {}
     for y1, y2 in spans:
-        r = requests.get(url, params={**base, "START_WRTTIME": f"{y1}01", "END_WRTTIME": f"{y2}12"},
-                         headers=UA, timeout=TIMEOUT)
-        r.raise_for_status()
-        j = r.json()
+        j = _rone_get(url, {**base, "START_WRTTIME": f"{y1}01", "END_WRTTIME": f"{y2}12"})
         body = j.get("SttsApiTblData")
         if not body:
             res = j.get("RESULT", j)
@@ -189,7 +203,7 @@ def fetch_rone(ind):
             else:
                 d = f"{t[:4]}-01-01"
             out[d] = float(v)
-        time.sleep(0.2)
+        time.sleep(1)
     if not out:
         raise RuntimeError("R-ONE 데이터 0건")
     return sorted(out.items())
