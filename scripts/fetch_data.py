@@ -335,6 +335,17 @@ def main() -> int:
             prev = old_index.get(ind["id"], {})
             meta.update({k: prev.get(k) for k in ("fetched_at", "last_date", "last_value", "prev_value", "count", "first_date",
                                                   "series_labels", "last_values", "prev_values")})
+            path = DATA / f"{ind['id']}.json"
+            if not meta.get("last_date") and path.exists():  # 이전 index에 값이 없으면 기존 데이터 파일에서 채움
+                try:
+                    old_pts = json.loads(path.read_text(encoding="utf-8"))["points"]
+                    meta.update(last_date=old_pts[-1][0], last_value=old_pts[-1][1], count=len(old_pts),
+                                prev_value=old_pts[-2][1] if len(old_pts) > 1 else None, first_date=old_pts[0][0])
+                    if ind.get("lines"):
+                        meta.update(series_labels=[s["label"] for s in ind["lines"]], last_values=old_pts[-1][1:],
+                                    prev_values=old_pts[-2][1:] if len(old_pts) > 1 else None)
+                except Exception:  # noqa: BLE001
+                    pass
             meta.update(ok=False, error=str(ex)[:300])
             print(f"FAIL {ind['id']:14s} {ex}", file=sys.stderr)
         entries.append(meta)
