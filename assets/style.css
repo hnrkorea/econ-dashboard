@@ -10,6 +10,8 @@
   --series-1: #2a78d6;
   --series-1-fill: rgba(42, 120, 214, .10);
   --series-2: #d9731a;
+  /* 3~8번 계열(10개 선 차트 등). 9·10번은 1·2번 색에 점선 */
+  --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
   --up: #c62828;      /* 국내 관례: 상승 빨강 */
   --down: #1f5fbf;    /* 하락 파랑 */
   --warn-bg: #fff4d6;
@@ -21,6 +23,7 @@
     --page: #111110; --surface-1: #1a1a19; --border: #2e2d2b; --grid: #262523;
     --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #908f87;
     --series-1: #3987e5; --series-1-fill: rgba(57, 135, 229, .14); --series-2: #f08c3a;
+    --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
     --up: #ef6b6b; --down: #6ea6f0; --warn-bg: #3a2f12; --warn-ink: #f3d68a;
   }
 }
@@ -29,6 +32,7 @@
   --page: #111110; --surface-1: #1a1a19; --border: #2e2d2b; --grid: #262523;
   --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #908f87;
   --series-1: #3987e5; --series-1-fill: rgba(57, 135, 229, .14); --series-2: #f08c3a;
+  --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
   --up: #ef6b6b; --down: #6ea6f0; --warn-bg: #3a2f12; --warn-ink: #f3d68a;
 }
 
@@ -88,6 +92,27 @@ select, input { background: var(--surface-1); border: 1px solid var(--border); b
 .series-key { font-size: 13px; font-weight: 600; color: var(--text-secondary); min-width: 2.5em; }
 .series-key::before { content: ""; display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; background: var(--series-1); }
 .series-key.s2::before { background: var(--series-2); }
+.series-key.s3::before { background: var(--series-3); }
+.series-key.s4::before { background: var(--series-4); }
+.series-key.s5::before { background: var(--series-5); }
+.series-key.s6::before { background: var(--series-6); }
+.series-key.s7::before { background: var(--series-7); }
+.series-key.s8::before { background: var(--series-8); }
+.series-key.s9::before, .series-key.s10::before { width: 16px; height: 0; border-radius: 0; background: none; border-top: 2px dashed var(--series-1); }
+.series-key.s10::before { border-top-color: var(--series-2); }
+/* 계열이 많으면(5개 이상) 값 줄을 2열로 촘촘하게 */
+.multi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 14px; margin-top: 2px; }
+/* 계열이 많은 카드는 두 칸 폭(1열 배치·좁은 화면에서는 한 칸) */
+.card.wide { grid-column: span 2; }
+.card.wide .chart-box { height: 260px; }
+.grid[data-cols="1"] .card.wide { grid-column: auto; }
+@media (max-width: 760px) { .card.wide { grid-column: auto; } }
+.multi-grid .value-row.multi { margin: 0; gap: 6px; flex-wrap: nowrap; }
+.multi-grid .value-row.multi .value { font-size: 14px; }
+.multi-grid .series-key { font-size: 12px; min-width: 5.5em; white-space: nowrap; }
+.multi-grid .chg { font-size: 11px; white-space: nowrap; }
+.table-slot { overflow-x: auto; }
+.mini-table th, .mini-table td { white-space: nowrap; }
 
 .manage { margin-top: 36px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
 .manage h2 { font-size: 17px; margin: 0 0 4px; }

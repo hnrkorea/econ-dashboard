@@ -7,6 +7,7 @@ config/indicators.json 의 지표를 순서대로 가져와 data/<id>.json 과 d
 환경변수:
   ECOS_API_KEY  한국은행 ECOS 인증키
   FRED_API_KEY  미국 FRED 인증키
+  REB_API_KEY   한국부동산원 R-ONE 인증키(선택. 없으면 키 없는 조회를 연도별로 나눠 받음)
 """
 import csv
 import datetime as dt
@@ -150,6 +151,50 @@ def fetch_kfb_cofix(ind):
     return sorted(points.items())
 
 
+def fetch_rone(ind):
+    """한국부동산원 R-ONE Open API(SttsApiTblData). config: stat=STATBL_ID, cycle=DTACYCLE_CD(QY 등),
+    cls=CLS_ID(지역·상권), item=ITM_ID(선택). 인증키 없이도 응답하지만 한 번에 5건까지만 주므로
+    키가 없으면 연도별(분기 4건)로 나눠 받는다. 시점 ID는 YYYYQQ(예: 202602 = 2026년 2분기)."""
+    key = os.environ.get("REB_API_KEY")
+    url = "https://www.reb.or.kr/r-one/openapi/SttsApiTblData.do"
+    base = {"Type": "json", "STATBL_ID": ind["stat"], "DTACYCLE_CD": ind["cycle"], "CLS_ID": ind["cls"]}
+    if ind.get("item"):
+        base["ITM_ID"] = ind["item"]
+    first_year = max(start_date(ind).year, int(ind.get("start_year", 0)))
+    if key:
+        spans = [(first_year, dt.date.today().year)]
+        base.update(KEY=key, pSize=1000)
+    else:
+        spans = [(y, y) for y in range(first_year, dt.date.today().year + 1)]
+    out = {}
+    for y1, y2 in spans:
+        r = requests.get(url, params={**base, "START_WRTTIME": f"{y1}01", "END_WRTTIME": f"{y2}12"},
+                         headers=UA, timeout=TIMEOUT)
+        r.raise_for_status()
+        j = r.json()
+        body = j.get("SttsApiTblData")
+        if not body:
+            res = j.get("RESULT", j)
+            if isinstance(res, dict) and res.get("CODE") == "INFO-200":  # 해당 기간 데이터 없음
+                continue
+            raise RuntimeError(f"R-ONE 응답 오류: {res}")
+        for row in body[1]["row"] if len(body) > 1 else []:
+            t, v = str(row["WRTTIME_IDTFR_ID"]), row.get("DTA_VAL")
+            if v is None:
+                continue
+            if ind["cycle"] == "QY":
+                d = f"{t[:4]}-{(int(t[4:]) - 1) * 3 + 1:02d}-01"
+            elif ind["cycle"] == "MM":
+                d = f"{t[:4]}-{t[4:6]}-01"
+            else:
+                d = f"{t[:4]}-01-01"
+            out[d] = float(v)
+        time.sleep(0.2)
+    if not out:
+        raise RuntimeError("R-ONE 데이터 0건")
+    return sorted(out.items())
+
+
 def fetch_manual(ind):
     path = ROOT / ind["file"]
     out = []
@@ -163,7 +208,7 @@ def fetch_manual(ind):
 
 
 FETCHERS = {"yahoo": fetch_yahoo, "fred": fetch_fred, "ecos": fetch_ecos, "manual": fetch_manual,
-            "kfb_cofix": fetch_kfb_cofix}
+            "kfb_cofix": fetch_kfb_cofix, "rone": fetch_rone}
 
 
 def fetch_one(ind):

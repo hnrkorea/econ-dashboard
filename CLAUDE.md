@@ -4,7 +4,7 @@
 정적 페이지(GitHub Pages) + GitHub Actions 매시간 수집. 서버 없음.
 - 수집: `scripts/fetch_data.py` (Python 3.12, requests만 사용) → `data/<id>.json`, `data/index.json`
 - 화면: `index.html` + `assets/app.js` (Vanilla JS, Chart.js 4 로컬 포함). 빌드 도구 없음
-- 지표 정의: `config/indicators.json` (source: yahoo | fred | ecos | manual | kfb_cofix)
+- 지표 정의: `config/indicators.json` (source: yahoo | fred | ecos | manual | kfb_cofix | rone)
 
 ## 작업 규칙
 - 사용자는 작업 시작 전과 파일 삭제·커밋·푸시 같은 되돌리기 어려운 작업 전에 반드시 먼저 묻고 승인받기를 원함
@@ -45,6 +45,13 @@
    - 여러 계열 지표: config `"lines": [{"label", <소스 필드 덮어쓰기>}, ...]` (`"series"`는 FRED 코드 키라 쓰지 않음). `fetch_multi()`가 계열별로 받아 날짜가 모두 있는 점만 합침
    - 데이터 파일 점 형식이 `["YYYY-MM-DD", v1, v2]`로 확장됨. index.json에 `series_labels`/`last_values`/`prev_values` 추가(`last_value`는 첫 계열)
    - app.js는 `series_labels`가 2개 이상이면 계열별 값 줄·선·표 열을 그림. 색은 `--series-1`(파랑), `--series-2`(주황)
+
+10. **10대 도시 핵심 상권 상가 공실률(분기)** — 2026-12-18 추가(id `retail_vacancy_10`). 한 그래프에 10개 선
+   - 출처: 한국부동산원 R-ONE Open API `SttsApiTblData.do`, 통계표 `T249633134845544`(임대동향 지역별 공실률(2024년3분기~)_중대형 상가), 주기 `QY`, 상권은 `CLS_ID`
+   - source `rone`(`fetch_rone()`): 인증키 없이도 응답하지만 한 번에 5건만 줘서 연도별(`START_WRTTIME=YYYY01`~`YYYY12`)로 나눠 받음. Secret `REB_API_KEY`가 있으면 한 번에 받음(현재 미등록, 없어도 동작)
+   - 상권 선택(인구 상위 10개 시): 서울 명동 520007, 부산 서면/전포 520081, 인천 구월 520106, 대구 동성로중심 520093, 대전 둔산 520125, 광주 금남로/충장로 520113, 수원 인계동 520166, 울산 삼산동 520132, 용인 용인수지 520163, 고양 고양시청 520141
+   - 2024년 3분기 표본 개편 이후 표만 사용(이전 표는 상권 구획이 달라 잇지 않음). 2026-12 기준 API 최신은 2026년 2분기
+   - 화면: 계열 5개 이상이면 카드가 두 칸 폭(`.card.wide`)이고 값 줄이 격자. 색은 `--series-1`~`--series-8` 고정 순서, 9·10번은 1·2번 색 점선. 점 16개 이하면 관측점 표시
 
 ## 완료 상태
 1~5번 전부 완료(2026-11-21). 매시 7분 GitHub Actions가 자동 수집·커밋, GitHub Pages가 서빙. 추가로 필요한 조치가 보이면 이 섹션 위에 새 작업으로 추가.
