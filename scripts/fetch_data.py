@@ -312,7 +312,7 @@ def main() -> int:
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     entries, failures = [], 0
     for ind in cfg["indicators"]:
-        meta = {k: ind.get(k) for k in ("id", "name", "group", "unit", "decimals", "style", "visible", "source", "note",
+        meta = {k: ind.get(k) for k in ("id", "name", "group", "tab", "unit", "decimals", "style", "visible", "source", "note",
                                         "history_note")}
         try:
             if ind.get("lines"):

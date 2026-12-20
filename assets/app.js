@@ -9,9 +9,18 @@
   const MAX_DRAW_POINTS = 1500; // 이보다 많으면 그리기용으로 솎아냄(30년 일별 ≈ 7,800점)
   const MIN_POINTS = 6; // 월·분기 지표는 기간이 짧아도 최소 이만큼 보여줌
   const SOURCE_LABEL = { yahoo: "Yahoo", fred: "FRED", ecos: "ECOS", manual: "수동", rone: "한국부동산원" };
+  // 분류 탭. 지표는 config의 "tab" 값, 없으면 group으로 탭을 정함. 새 그룹을 만들면 여기 groups에도 넣을 것
+  const TABS = [
+    { id: "market", name: "증시·원자재", groups: ["미국 증시", "한국 증시", "암호화폐", "원자재"] },
+    { id: "rates", name: "금리·환율·통화", groups: ["금리", "환율", "통화"] },
+    { id: "economy", name: "경기·물가", groups: ["경기", "물가"] },
+    { id: "realty", name: "부동산", groups: ["부동산"] },
+  ];
+  const tabOf = (ind) => (TABS.find((t) => t.id === ind.tab) || TABS.find((t) => t.groups.includes(ind.group)) || {}).id || "";
+  const tabName = (ind) => (TABS.find((t) => t.id === tabOf(ind)) || {}).name || "";
 
   // ---------- 저장 (브라우저마다 따로) ----------
-  const defaults = () => ({ order: [], hidden: {}, removed: {}, period: "1y", cols: "auto", custom: [], theme: "" });
+  const defaults = () => ({ order: [], hidden: {}, removed: {}, period: "1y", cols: "auto", custom: [], theme: "", tab: "all" });
   let state = defaults();
   try { state = Object.assign(defaults(), JSON.parse(localStorage.getItem(STORE_KEY) || "{}")); } catch (_) { /* 저장소 사용 불가 */ }
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) { /* 무시 */ } };
@@ -61,6 +70,7 @@
       ? `마지막 수집: ${fmtKST(index.generated_at)} (매시간 자동 갱신)`
       : "마지막 수집: 없음";
 
+    renderTabs();
     bindControls();
     renderManage();
     await renderGrid();
@@ -106,7 +116,16 @@
   }
 
   // ---------- 그리드 ----------
-  const visibleList = () => state.order.map((id) => catalog.find((c) => c.id === id)).filter((c) => c && !state.hidden[c.id] && !state.removed[c.id]);
+  const visibleList = () => state.order.map((id) => catalog.find((c) => c.id === id))
+    .filter((c) => c && !state.hidden[c.id] && !state.removed[c.id] && (state.tab === "all" || tabOf(c) === state.tab));
+
+  function renderTabs() {
+    if (state.tab !== "all" && !TABS.some((t) => t.id === state.tab)) state.tab = "all";
+    const shown = catalog.filter((c) => !state.hidden[c.id] && !state.removed[c.id]);
+    const count = (id) => shown.filter((c) => id === "all" || tabOf(c) === id).length;
+    $("#tabs").innerHTML = [{ id: "all", name: "전체" }, ...TABS].map((t) =>
+      `<button role="tab" data-tab="${t.id}" aria-selected="${t.id === state.tab}">${esc(t.name)} <span class="n">${count(t.id)}</span></button>`).join("");
+  }
 
   async function renderGrid() {
     const grid = $("#grid");
@@ -116,7 +135,8 @@
     if (state.cols === "auto") delete grid.dataset.cols;
 
     const list = visibleList();
-    grid.innerHTML = list.length ? list.map(cardHTML).join("") : `<p class="hint">표시할 항목이 없습니다. 아래 '그래프 항목 관리'에서 켜 주세요.</p>`;
+    renderTabs();
+    grid.innerHTML = list.length ? list.map(cardHTML).join("") : `<p class="hint">이 탭에 표시할 항목이 없습니다. 아래 '그래프 항목 관리'에서 켜 주세요.</p>`;
 
     await Promise.all(list.map(async (ind) => {
       if (ind.pending || series[ind.id]) return;
@@ -265,7 +285,7 @@
       const st = ind.pending ? `<span class="status-err">수집 대기</span>` : ind.ok === false ? `<span class="status-err" title="${esc(ind.error)}">수집 실패</span>` : `<span class="status-ok">정상</span>`;
       return `<tr class="${removed ? "removed" : ""}">
         <td><input type="checkbox" data-vis="${esc(id)}" ${!state.hidden[id] && !removed ? "checked" : ""} ${removed ? "disabled" : ""} aria-label="${esc(ind.name)} 표시"></td>
-        <td>${esc(ind.name)}</td><td>${esc(ind.group || "")}</td><td>${SOURCE_LABEL[ind.source] || esc(ind.source)}</td><td>${st}</td>
+        <td>${esc(ind.name)}</td><td>${esc(tabName(ind) || "-")}</td><td>${esc(ind.group || "")}</td><td>${SOURCE_LABEL[ind.source] || esc(ind.source)}</td><td>${st}</td>
         <td class="ord"><button data-up="${idx}" aria-label="위로" ${idx === 0 ? "disabled" : ""}>▲</button> <button data-down="${idx}" aria-label="아래로" ${idx === state.order.length - 1 ? "disabled" : ""}>▼</button></td>
         <td>${removed ? `<button data-restore="${esc(id)}">복원</button>` : `<button data-remove="${esc(id)}" title="이 브라우저 화면에서 삭제(서버 수집은 계속)">삭제</button>`}</td>
       </tr>`;
@@ -290,7 +310,7 @@
     const src = f.get("source");
     const ind = {
       id: slugify(f.get("name")), name: f.get("name").trim(), group: (f.get("group") || "").trim() || "기타",
-      source: src, unit: (f.get("unit") || "").trim(), decimals: Number(f.get("decimals") || 2), style: f.get("style"), visible: true,
+      tab: f.get("tab") || undefined, source: src, unit: (f.get("unit") || "").trim(), decimals: Number(f.get("decimals") || 2), style: f.get("style"), visible: true,
     };
     const need = { yahoo: ["symbol"], fred: ["series"], ecos: ["stat", "cycle", "item"], manual: ["file"] }[src];
     for (const k of need) {
@@ -338,6 +358,10 @@
         renderGrid(); // 카드를 다시 만들며 '데이터 YYYY-MM부터' 표시도 기간에 맞게 갱신
       };
     });
+    $("#tabs").onclick = (e) => {
+      const b = e.target.closest("[data-tab]"); if (!b || b.dataset.tab === state.tab) return;
+      state.tab = b.dataset.tab; save(); renderGrid();
+    };
     $("#cols").value = state.cols;
     $("#cols").onchange = (e) => { state.cols = e.target.value; save(); renderGrid(); };
     $("#theme").onclick = () => {
