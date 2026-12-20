@@ -242,18 +242,24 @@ def fetch_one(ind):
             ) from fb_err
 
 
-def fetch_multi(ind):
+def fetch_multi(ind, key="lines"):
     """config "lines": [{"label":..., <소스 필드 덮어쓰기>}, ...] 지표. 각 계열을 따로 받아
     날짜가 모두 있는 점만 [(date, v1, v2, ...)] 로 합친다(한 그래프에 여러 선)."""
     parts, used = [], False
-    for s in ind["lines"]:
-        sub = {k: v for k, v in ind.items() if k not in ("lines", "fallback")}
+    for s in ind[key]:
+        sub = {k: v for k, v in ind.items() if k not in ("lines", "diff", "fallback")}
         sub.update({k: v for k, v in s.items() if k != "label"})
         pts, fb = fetch_one(sub)
         used = used or fb
         parts.append(dict(pts))
     dates = sorted(set.intersection(*(set(p) for p in parts)))
     return [(d, *(p[d] for p in parts)) for d in dates], used
+
+
+def fetch_diff(ind):
+    """config "diff": [A, B] (각각 소스 필드 덮어쓰기) → 같은 날짜의 A − B 한 계열(예: 장단기 금리차)."""
+    pts, used = fetch_multi(ind, key="diff")
+    return [(d, a - b) for d, a, b in pts], used
 
 
 def to_yoy(pts):
@@ -309,7 +315,12 @@ def main() -> int:
         meta = {k: ind.get(k) for k in ("id", "name", "group", "unit", "decimals", "style", "visible", "source", "note",
                                         "history_note")}
         try:
-            pts, used_fallback = fetch_multi(ind) if ind.get("lines") else fetch_one(ind)
+            if ind.get("lines"):
+                pts, used_fallback = fetch_multi(ind)
+            elif ind.get("diff"):
+                pts, used_fallback = fetch_diff(ind)
+            else:
+                pts, used_fallback = fetch_one(ind)
             if ind.get("transform"):
                 pts = TRANSFORMS[ind["transform"]](pts)
             if ind.get("scale"):  # 단위 환산(예: 천불 → 억달러는 0.00001)
