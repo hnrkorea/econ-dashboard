@@ -19,6 +19,12 @@
       "backfill": { "source": "ecos", "stat": "731Y001", "cycle": "D", "item": "0000001" },
       "note": "폴백(ECOS 매매기준율)은 Yahoo 실시간가보다 보통 1% 안팎 낮게 나올 수 있음",
       "history_note": "2003-12 이전은 ECOS 매매기준율로 채움(Yahoo 데이터가 2003-12부터)" },
+    { "id": "jpykrw", "name": "원/엔 환율(100엔)", "group": "환율", "source": "yahoo", "symbol": "JPYKRW=X", "unit": "원", "decimals": 2, "style": "line", "visible": true,
+      "scale": 100,
+      "fallback": { "source": "ecos", "stat": "731Y001", "cycle": "D", "item": "0000002", "scale": 1 },
+      "backfill": { "source": "ecos", "stat": "731Y001", "cycle": "D", "item": "0000002" },
+      "note": "Yahoo 1엔 시세 ×100 = 100엔당 원. 폴백(ECOS 매매기준율, 100엔당)은 Yahoo 실시간가와 1% 안팎 차이 날 수 있음",
+      "history_note": "Yahoo 데이터 이전 구간은 ECOS 매매기준율(100엔당)로 채움" },
 
     { "id": "btc_krw", "name": "비트코인(원화)", "group": "암호화폐", "source": "yahoo", "symbol": "BTC-KRW", "unit": "원", "decimals": 0, "style": "line", "visible": true,
       "history_note": "Yahoo 원화 시세가 2014-09부터" },
