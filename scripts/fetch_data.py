@@ -235,7 +235,11 @@ def fetch_one(ind):
         if not fb:
             raise
         try:
-            return FETCHERS[fb["source"]](fb), True
+            pts = FETCHERS[fb["source"]](fb)
+            if "scale" in fb:  # 폴백 원자료 × fb.scale = 최종 단위. 뒤에서 곱할 ind.scale은 미리 상쇄
+                k = fb["scale"] / ind.get("scale", 1)
+                pts = [(p[0], *(v * k for v in p[1:])) for p in pts]
+            return pts, True
         except Exception as fb_err:
             raise RuntimeError(
                 f"{ind['source']} 실패({primary_err}); fallback {fb['source']} 도 실패({fb_err})"
