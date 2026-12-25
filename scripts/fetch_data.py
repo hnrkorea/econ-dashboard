@@ -151,12 +151,12 @@ def fetch_kfb_cofix(ind):
     return sorted(points.items())
 
 
-def _rone_get(url, params, tries=4):
+def _rone_get(url, params, tries=4, timeout=40):
     """R-ONE은 GitHub Actions에서 연속 요청 중 응답 없이 끊기거나 시간 초과가 간헐적으로 난다
     (2026-12-18 확인, 단발 요청은 정상). 간격을 늘려 재시도한다."""
     for k in range(tries):
         try:
-            r = requests.get(url, params=params, headers=UA, timeout=40)
+            r = requests.get(url, params=params, headers=UA, timeout=timeout)
             r.raise_for_status()
             return r.json()
         except (requests.ConnectionError, requests.Timeout, ValueError) as ex:
@@ -166,12 +166,106 @@ def _rone_get(url, params, tries=4):
             time.sleep(5 * (k + 1))
 
 
+RONE_URL = "https://www.reb.or.kr/r-one/openapi/SttsApiTblData.do"
+RONE_WEEKS = 5          # 인증키 없는 조회의 1회 최대 건수
+RONE_BACKFILL_CALLS = 3  # 과거 주간 자료는 실행 1회당 이만큼만 이어 받음(5주 × 3회 = 15주)
+RONE_BACKFILL_SEC = 60   # 과거 자료 받기에 쓰는 시간 상한(지표당)
+
+
+def _rone_week_id(monday: dt.date) -> str:
+    """R-ONE 주간 시점 ID(YYYYWW). ISO 주차가 아니라 일요일 시작·1월 1일이 든 주가 1주차
+    (실측: 2020-12-28=202101, 2025-12-29=202601, 2026-12-21=202652)."""
+    sat = monday + dt.timedelta(days=5)
+    return f"{sat.year}{(sat.timetuple().tm_yday - 1) // 7 + 1:02d}"
+
+
+def _rone_weeks(ind, first: dt.date, last: dt.date, size=RONE_WEEKS, **kw):
+    """first~last(월요일) 주간 값을 {조사기준일: 값}으로 반환. 자료가 없는 구간은 {}."""
+    params = {"Type": "json", "STATBL_ID": ind["stat"], "DTACYCLE_CD": "WK", "CLS_ID": ind["cls"],
+              "ITM_ID": ind["item"], "START_WRTTIME": _rone_week_id(first), "END_WRTTIME": _rone_week_id(last)}
+    if os.environ.get("REB_API_KEY"):
+        params.update(KEY=os.environ["REB_API_KEY"], pSize=size)
+    j = _rone_get(RONE_URL, params, **kw)
+    body = j.get("SttsApiTblData")
+    if not body:
+        res = j.get("RESULT", j)
+        if isinstance(res, dict) and res.get("CODE") == "INFO-200":
+            return {}
+        raise RuntimeError(f"R-ONE 응답 오류: {res}")
+    rows = body[1]["row"] if len(body) > 1 else []
+    total = int(body[0]["head"][0]["list_total_count"])
+    if total > len(rows):  # 잘린 응답을 저장하면 중간 주가 조용히 빠지므로 실패로 처리
+        raise RuntimeError(f"R-ONE 주간 응답이 잘림({len(rows)}/{total}건)")
+    return {r["WRTTIME_DESC"]: float(r["DTA_VAL"]) for r in rows if r.get("DTA_VAL") is not None}
+
+
+def fetch_rone_weekly(ind):
+    """주간 통계(cycle WK). 저장된 최신 주의 3주 전부터 오늘까지 다시 받고(정정·기준시점 변경 확인용 겹침),
+    과거 자료는 ind["start"](YYYY-MM-DD)까지 실행마다 조금씩 거슬러 받아 전체 계열을 반환한다.
+    인증키(REB_API_KEY)가 있으면 첫 실행에서 한 번에 받는다."""
+    week = dt.timedelta(weeks=1)
+    today = dt.date.today()
+    this_monday = today - dt.timedelta(days=today.weekday())
+    begin = max(dt.date.fromisoformat(ind["start"]), start_date(ind))
+    path = DATA / f"{ind['id']}.json"
+    old = {}
+    if path.exists():
+        old = {p[0]: p[1] for p in json.loads(path.read_text(encoding="utf-8"))["points"]}
+
+    # 1) 최신 구간
+    has_key = bool(os.environ.get("REB_API_KEY"))
+    span = 1000 if has_key else RONE_WEEKS
+    if has_key and (not old or dt.date.fromisoformat(min(old)) > begin):
+        cur = begin
+    elif old:
+        cur = dt.date.fromisoformat(max(old)) - 3 * week
+    else:
+        cur = this_monday - (RONE_WEEKS - 1) * week
+    new = {}
+    while cur <= this_monday:
+        end = min(cur + (span - 1) * week, this_monday)
+        new.update(_rone_weeks(ind, cur, end, size=span))
+        cur = end + week
+        time.sleep(1)
+    if not new:
+        raise RuntimeError("R-ONE 주간 데이터 0건")
+
+    # 2) 기준시점(=100)이 바뀌면 전 기간이 같은 비율로 달라짐 → 저장된 과거 값을 새 기준으로 환산
+    common = [d for d in new if old.get(d)]
+    if common:
+        k = sum(new[d] / old[d] for d in common) / len(common)
+        if abs(k - 1) > 0.002:
+            print(f"  경고 {ind['id']}: 기준시점 변경으로 보고 과거 값을 {k:.5f}배 환산. config 이름의 기준시점 확인 필요",
+                  file=sys.stderr)
+            old = {d: v * k for d, v in old.items()}
+    pts = {**old, **new}
+
+    # 3) 과거 구간 이어 받기. 실패해도 최신 값은 살리고 다음 실행에서 계속
+    t0 = time.monotonic()
+    for _ in range(RONE_BACKFILL_CALLS):
+        last = dt.date.fromisoformat(min(pts)) - week
+        if has_key or last < begin or time.monotonic() - t0 > RONE_BACKFILL_SEC:
+            break
+        try:
+            got = _rone_weeks(ind, max(begin, last - (RONE_WEEKS - 1) * week), last, tries=2, timeout=20)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  경고 {ind['id']}: 과거 주간 자료 받기 중단({str(ex)[:80]})", file=sys.stderr)
+            break
+        if not got:
+            break
+        pts.update(got)
+        time.sleep(1)
+    return sorted(pts.items())
+
+
 def fetch_rone(ind):
-    """한국부동산원 R-ONE Open API(SttsApiTblData). config: stat=STATBL_ID, cycle=DTACYCLE_CD(QY 등),
+    """한국부동산원 R-ONE Open API(SttsApiTblData). config: stat=STATBL_ID, cycle=DTACYCLE_CD(QY·WK 등),
     cls=CLS_ID(지역·상권), item=ITM_ID(선택). 인증키 없이도 응답하지만 한 번에 5건까지만 주므로
     키가 없으면 연도별(분기 4건)로 나눠 받는다. 시점 ID는 YYYYQQ(예: 202602 = 2026년 2분기)."""
+    if ind["cycle"] == "WK":
+        return fetch_rone_weekly(ind)
     key = os.environ.get("REB_API_KEY")
-    url = "https://www.reb.or.kr/r-one/openapi/SttsApiTblData.do"
+    url = RONE_URL
     base = {"Type": "json", "STATBL_ID": ind["stat"], "DTACYCLE_CD": ind["cycle"], "CLS_ID": ind["cls"]}
     if ind.get("item"):
         base["ITM_ID"] = ind["item"]
