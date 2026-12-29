@@ -11,6 +11,7 @@ config/indicators.json 의 지표를 순서대로 가져와 data/<id>.json 과 d
 """
 import csv
 import datetime as dt
+import functools
 import json
 import os
 import re
@@ -127,25 +128,36 @@ def fetch_ecos(ind):
 
 
 _KFB_COFIX_ROW = re.compile(
-    r"<td>\d{4}/\d{2}/\d{2}</td>\s*<td>(\d{4})/(\d{2})</td>\s*<td>([\d.]+)</td>"
+    r"<td>\d{4}/\d{2}/\d{2}</td>\s*<td>(\d{4})/(\d{2})</td>"
+    r"\s*<td>\s*([\d.]*)\s*</td>\s*<td>\s*([\d.]*)\s*</td>\s*<td>\s*([\d.]*)\s*</td>"
 )
+_KFB_COFIX_COLS = ("new", "balance", "new_balance")  # 표의 열 순서: 신규취급액·잔액·신잔액기준
 
 
-def fetch_kfb_cofix(ind):
-    """전국은행연합회 소비자포털의 신규취급액기준 COFIX 공시 표를 긁어온다.
-    ECOS에는 코픽스 통계표가 없어(2026-11 확인) 월 1회 공시되는 이 페이지를 대신 수집.
-    정적 HTML 표이며 ?BasicYear=연도 로 과거 연도를 조회한다."""
+@functools.lru_cache(maxsize=1)
+def _kfb_cofix_table():
+    """은행연합회 공시 표 전체 {날짜: (신규취급액, 잔액, 신잔액)}. 빈 칸은 None.
+    세 계열이 같은 표를 쓰므로 실행 1회에 한 번만 받는다."""
     url = "https://portal.kfb.or.kr/fingoods/cofix.php"
-    points = {}
+    rows = {}
     # 코픽스는 2010년 도입이라 그 이전 연도는 조회하지 않음
     for year in range(max(2010, start_date().year), dt.date.today().year + 1):
         r = requests.get(url, params={"BasicYear": year}, headers=UA, timeout=TIMEOUT)
         r.raise_for_status()
-        # 같은 페이지 아래쪽에 "단기 COFIX" 표가 또 있어 신규취급액기준 표만 잘라서 본다
+        # 같은 페이지 아래쪽에 "단기 COFIX" 표가 또 있어 월별 COFIX 표만 잘라서 본다
         table = r.text.split("단기 COFIX 통계", 1)[0]
-        for y, m, v in _KFB_COFIX_ROW.findall(table):
-            points[f"{y}-{m}-01"] = float(v)
+        for y, m, *vals in _KFB_COFIX_ROW.findall(table):
+            rows[f"{y}-{m}-01"] = tuple(float(v) if v else None for v in vals)
         time.sleep(0.3)
+    return rows
+
+
+def fetch_kfb_cofix(ind):
+    """전국은행연합회 소비자포털의 COFIX 공시 표를 긁어온다. config "col": new(기본) | balance | new_balance.
+    ECOS에는 코픽스 통계표가 없어(2026-11 확인) 월 1회 공시되는 이 페이지를 대신 수집.
+    정적 HTML 표이며 ?BasicYear=연도 로 과거 연도를 조회한다."""
+    k = _KFB_COFIX_COLS.index(ind.get("col", "new"))
+    points = {d: v[k] for d, v in _kfb_cofix_table().items() if v[k] is not None}
     if not points:
         raise RuntimeError("코픽스 공시 표 파싱 결과 0건")
     return sorted(points.items())
@@ -342,7 +354,8 @@ def fetch_one(ind):
 
 def fetch_multi(ind, key="lines"):
     """config "lines": [{"label":..., <소스 필드 덮어쓰기>}, ...] 지표. 각 계열을 따로 받아
-    날짜가 모두 있는 점만 [(date, v1, v2, ...)] 로 합친다(한 그래프에 여러 선)."""
+    날짜가 모두 있는 점만 [(date, v1, v2, ...)] 로 합친다(한 그래프에 여러 선).
+    "allow_gaps": true면 첫 계열의 날짜를 모두 쓰고, 값이 없는 계열은 None으로 둔다(시작 시점이 다른 계열용)."""
     parts, used = [], False
     for s in ind[key]:
         sub = {k: v for k, v in ind.items() if k not in ("lines", "diff", "fallback")}
@@ -350,8 +363,8 @@ def fetch_multi(ind, key="lines"):
         pts, fb = fetch_one(sub)
         used = used or fb
         parts.append(dict(pts))
-    dates = sorted(set.intersection(*(set(p) for p in parts)))
-    return [(d, *(p[d] for p in parts)) for d in dates], used
+    dates = sorted(parts[0] if ind.get("allow_gaps") else set.intersection(*(set(p) for p in parts)))
+    return [(d, *(p.get(d) for p in parts)) for d in dates], used
 
 
 def fetch_diff(ind):
@@ -422,12 +435,12 @@ def main() -> int:
             if ind.get("transform"):
                 pts = TRANSFORMS[ind["transform"]](pts)
             if ind.get("scale"):  # 단위 환산(예: 천불 → 억달러는 0.00001)
-                pts = [(p[0], *(v * ind["scale"] for v in p[1:])) for p in pts]
+                pts = [(p[0], *(None if v is None else v * ind["scale"] for v in p[1:])) for p in pts]
             if not pts:
                 raise RuntimeError("데이터 0건")
             pts = with_history(ind, pts)
             nd = (ind.get("decimals") or 2) + 2  # 파일 크기 절약(표시 자릿수 + 2자리)
-            pts = [(p[0], *(round(v, nd) for v in p[1:])) for p in pts]
+            pts = [(p[0], *(None if v is None else round(v, nd) for v in p[1:])) for p in pts]
             (DATA / f"{ind['id']}.json").write_text(
                 json.dumps({"id": ind["id"], "points": pts}, ensure_ascii=False, separators=(",", ":")),
                 encoding="utf-8")

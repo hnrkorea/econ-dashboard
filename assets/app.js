@@ -8,7 +8,7 @@
   const PERIOD_DAYS = { "1m": 31, "1y": 366, "5y": 366 * 5 + 2, "10y": 366 * 10 + 3, "30y": 366 * 30 + 8 };
   const MAX_DRAW_POINTS = 1500; // 이보다 많으면 그리기용으로 솎아냄(30년 일별 ≈ 7,800점)
   const MIN_POINTS = 6; // 월·분기 지표는 기간이 짧아도 최소 이만큼 보여줌
-  const SOURCE_LABEL = { yahoo: "Yahoo", fred: "FRED", ecos: "ECOS", manual: "수동", rone: "한국부동산원" };
+  const SOURCE_LABEL = { yahoo: "Yahoo", fred: "FRED", ecos: "ECOS", manual: "수동", rone: "한국부동산원", kfb_cofix: "은행연합회" };
   // 분류 탭. 지표는 config의 "tab" 값, 없으면 group으로 탭을 정함. 새 그룹을 만들면 여기 groups에도 넣을 것
   const TABS = [
     { id: "market", name: "증시·원자재", groups: ["미국 증시", "한국 증시", "암호화폐", "원자재"] },
