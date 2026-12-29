@@ -42,8 +42,10 @@
       "note": "ECOS 817Y002 시장금리(일별) 국고채 10년(010210000)에서 3년(010200000)을 뺀 값. 0 아래(역전)는 경기 침체 신호로 봄",
       "history_note": "국고채 10년물 일별 금리가 2000-10부터" },
     { "id": "kr_loan_rate", "name": "예금은행 대출금리(신규, 가중평균)", "group": "금리", "source": "ecos", "stat": "121Y006", "cycle": "M", "item": "BECBLA01", "unit": "%", "decimals": 2, "style": "line", "visible": true },
-    { "id": "cofix",        "name": "코픽스(신규취급액 기준)", "group": "금리", "source": "kfb_cofix", "unit": "%", "decimals": 2, "style": "step", "visible": true, "note": "ECOS에 코픽스 통계표 없어 은행연합회 소비자포털(portal.kfb.or.kr) 공시 표를 직접 수집. 월 1회(매월 15일경) 갱신",
-      "history_note": "코픽스는 2010년 도입" },
+    { "id": "cofix",        "name": "코픽스(신규취급액·잔액·신잔액 기준)", "group": "금리", "source": "kfb_cofix",
+      "lines": [ { "label": "신규취급액", "col": "new" }, { "label": "잔액", "col": "balance" }, { "label": "신잔액", "col": "new_balance" } ], "allow_gaps": true,
+      "unit": "%", "decimals": 2, "style": "step", "visible": true, "note": "ECOS에 코픽스 통계표 없어 은행연합회 소비자포털(portal.kfb.or.kr) 공시 표를 직접 수집. 월 1회(매월 15일경) 갱신",
+      "history_note": "코픽스는 2010년 도입, 신잔액 기준은 2019년부터" },
 
     { "id": "kr_gdp",  "name": "한국 경제성장률(실질, 전기비)", "group": "경기", "source": "ecos", "stat": "200Y102", "cycle": "Q", "item": "10111", "unit": "%", "decimals": 1, "style": "bar", "visible": true },
     { "id": "kr_cli_cycle", "name": "경기선행지수 순환변동치", "group": "경기", "source": "ecos", "stat": "901Y067", "cycle": "M", "item": "I16E", "unit": "pt", "decimals": 1, "style": "line", "visible": true,
